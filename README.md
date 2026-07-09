@@ -5,6 +5,21 @@ A python based script to check your music library for missing releases.
 
 `python3 musicgap.py <LIBRARY-FOLDER>`
 
+### Prerequisites
+
+For this application to work, there is some hierarchy in your library required. It should be organized by artists that contain folders with the names of the releases (albums, EPs, ...)
+
+Example structure:
+
+```text
+Music/
+└── Iron Maiden/
+    ├── The Book of Souls/
+    ├── Senjutsu/
+    ├── The Final Frontier/
+    └── Brave New World/
+```
+
 ### Command line arguments
 
 - `-a`: only show studium albums. EPs, collections and live-albums will not be included. 
