@@ -45,8 +45,12 @@ musicgap will also not show any missing tracks from existing releases in your li
 This tool is also not designed to add any missing music to a library, no matter from which source. 
 
 ## TODO
-- POC: setup basic API connection and try to get some data
 - implement basic artist matching
+    - collect local artists names and all local available album names --> collect_artists return Dict<string, List<string>> with this data
+        - do a bit of pattern matching --> remove anything like brackets with release years or -dates or release type when saving the albums --> only use the album name
+    - identify_artists: gets this Dict passed and search with artist name on mb, including release groups. If it can match at least three albums (or all if less than three locally available), it's a match --> save the mbid --> return Dict<Artist, MbId>
+        - exclude some patterns like "Greatest Hits", "Live", "Gold", "Love Songs" from this matching
+        - to reduce API requests, we might think about directly return all release groups or missing entries here <-> we also have to save the mbid and want to look up missing releases without doing the matching again 
 - draft a nice way to save the obtained musicbrainz ids for the artist matching
     - this should preferably not be done in the library folder rather than in the application folder
     - maybe encrypt to avoid manipulation
