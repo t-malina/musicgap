@@ -15,7 +15,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("library_folder", type=Path, help="Path to the music library")
     parser.add_argument(
-        "-a",
+        "-s",
         "--studio-only",
         action="store_true",
         help="Only consider studio albums; exclude EPs, collections, and live albums.",
@@ -27,7 +27,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Only show releases newer than the latest release already in the library.",
     )
     parser.add_argument(
-        "-reset",
+        "-rst",
         "--reset",
         action="store_true",
         help="Re-identify artists in the library before checking for releases.",
@@ -113,6 +113,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     artists = identify_artists(artist_names, reset=args.reset)
+
+    # TODO: These should be grouped by artist and sorted by release date
     releases = fetch_missing_releases(
         artists,
         studio_only=args.studio_only,

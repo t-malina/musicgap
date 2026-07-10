@@ -22,9 +22,9 @@ Music/
 
 ### Command line arguments
 
-- `-a`: only show studium albums. EPs, collections and live-albums will not be included. 
-- `-r`: only show recent releases. This will only show releases that are **newer** than the latest release in your library. For example: If your library contains all Iron Maiden albums until the 2015 release "The Book of Souls", musicgap will only show all releases that came out after this one, including the 2021 album "Senjutsu". 
-- `-reset`: This will trigger re-identification of the artists in your library. This might help if artists where wrongly identified, e.g. by owning releases from several artists with the same name. 
+- `-s / --studio-only`: only show studium albums. EPs, collections and live-albums will not be included. 
+- `-r / --recent-only`: only show recent releases. This will only show releases that are **newer** than the latest release in your library. For example: If your library contains all Iron Maiden albums until the 2015 release "The Book of Souls", musicgap will only show all releases that came out after this one, including the 2021 album "Senjutsu". 
+- `-rst / --reset`: This will trigger re-identification of the artists in your library. This might help if artists where wrongly identified, e.g. by owning releases from several artists with the same name. 
 
 All commands can be used simultaneously. `python3 musicgap.py <LIBRARY-FOLDER> -a -r` will then show only recent studio albums. 
 
