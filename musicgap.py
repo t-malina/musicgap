@@ -8,6 +8,59 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import musicbrainzngs as mb
+
+def init_musicbrainz() -> None:
+    """Initialize the musicbrainzngs library with required settings.
+    
+    Sets up the user agent and other configuration necessary for accessing
+    the MusicBrainz API.
+    """
+    # Set user agent (required by MusicBrainz API)
+    # Format: Application/Version (Contact email)
+    mb.set_useragent("musicgap", "1.0", "https://github.com/t-malina/musicgap")
+    
+    # Optional: Set hostname for custom MusicBrainz server
+    # mb.set_hostname("musicbrainz.org")
+    
+    print("✓ MusicBrainz API initialized successfully")
+
+# TODO: Remove this
+def test_musicbrainz_connection() -> None:
+    """Test the MusicBrainz API connection with Iron Maiden data."""
+    print("\n--- Testing MusicBrainz API Connection ---")
+    
+    try:
+        # Search for Iron Maiden artist
+        print("Searching for 'Iron Maiden' artist...")
+        result = mb.search_artists(artist="Iron Maiden", limit=1)
+        
+        if result["artist-list"]:
+            artist = result["artist-list"][0]
+            artist_id = artist["id"]
+            artist_name = artist["name"]
+            print(f"✓ Found: {artist_name}")
+            print(f"  Artist ID: {artist_id}")
+            
+            # Get detailed information about the artist
+            print(f"\nFetching detailed information for '{artist_name}'...")
+            artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
+
+            for release_group in artist_data["artist"]["release-group-list"]:
+                print("{title} ({type})".format(title=release_group["title"], type=release_group["type"]))
+
+            print("\n✓ API connection test completed successfully!")
+        else:
+            print("✗ No artist found")
+            
+    except mb.NetworkError as e:
+        print(f"✗ Network error: {e}")
+    except mb.ResponseError as e:
+        print(f"✗ Response error: {e}")
+    except Exception as e:
+        print(f"✗ Error: {e}")
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse the command line arguments."""
     parser = argparse.ArgumentParser(
@@ -104,6 +157,13 @@ def print_results(releases: Sequence[dict[str, object]]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI entry point."""
+    # Initialize MusicBrainz API
+    init_musicbrainz()
+    
+    # TODO: Remove this
+    # Test API connection with Iron Maiden data
+    test_musicbrainz_connection()
+    
     args = parse_args(argv)
 
     try:
