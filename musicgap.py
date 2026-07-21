@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
 import musicbrainzngs as mb
 
@@ -87,37 +88,69 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     return parser.parse_args(argv)
 
-def collect_artists(library_folder: Path) -> list[str]:
-    """Collect artist names from the library folder structure."""
+def collect_artists_with_albums(
+    library_folder: Path,
+    reset: bool = False,
+) -> dict[str, list[str]]:
+    """Collect artists together with their cleaned album names from the library."""
     if not library_folder.exists():
         raise FileNotFoundError(f"Library folder does not exist: {library_folder}")
     if not library_folder.is_dir():
         raise NotADirectoryError(f"Library folder is not a directory: {library_folder}")
 
-    return sorted(
-        child.name
-        for child in library_folder.iterdir()
-        if child.is_dir()
-    )
-
-
-def identify_artists(artist_names: Iterable[str], reset: bool = False) -> list[str]:
-    """Identify artists from the library.
-
-    This is intentionally lightweight at the moment. A later version can use
-    MusicBrainz IDs and local caching to make this more robust.
-    """
     if reset:
         # Placeholder for future re-identification workflow.
         pass
 
-    artists: set[str] = set()
-    for artist_name in artist_names:
+    artists: dict[str, list[str]] = {}
+    for artist_name in sorted(
+        child.name
+        for child in library_folder.iterdir()
+        if child.is_dir()
+    ):
         cleaned_name = artist_name.strip()
-        if cleaned_name:
-            artists.add(cleaned_name)
+        if not cleaned_name:
+            continue
 
-    return sorted(artists)
+        artist_folder = library_folder / cleaned_name
+        if not artist_folder.exists() or not artist_folder.is_dir():
+            continue
+
+        albums = sorted(
+            _clean_album_name(cleaned_name, child.name)
+            for child in artist_folder.iterdir()
+            if child.is_dir()
+        )
+        albums = [album for album in albums if album]
+        artists[cleaned_name] = albums
+
+    return dict(sorted(artists.items()))
+
+
+def _clean_album_name(artist_name: str, album_name: str) -> str:
+    """Normalize album folder names by removing noise like years or artist prefixes."""
+    cleaned_name = album_name.strip()
+    if not cleaned_name:
+        return ""
+
+    cleaned_name = re.sub(r"\s*\([^)]*\)", "", cleaned_name).strip()
+    cleaned_name = re.sub(r"\s*\[[^\]]*\]", "", cleaned_name).strip()
+    cleaned_name = re.sub(
+        r"^\s*(?:\((?:19|20)\d{2}\)|\[(?:19|20)\d{2}\]|(?:19|20)\d{2})\s*(?:[-–:]\s*)?",
+        "",
+        cleaned_name,
+    ).strip()
+    cleaned_name = re.sub(r"^(?:[-–:]\s*)+", "", cleaned_name).strip()
+
+    artist_pattern = re.escape(artist_name.strip())
+    cleaned_name = re.sub(
+        rf"^{artist_pattern}\s*(?:-|–|:)?\s*",
+        "",
+        cleaned_name,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    return cleaned_name
 
 
 def fetch_missing_releases(
@@ -167,16 +200,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
 
     try:
-        artist_names = collect_artists(args.library_folder)
+        artists_with_albums = collect_artists_with_albums(
+            args.library_folder,
+            reset=args.reset,
+        )
     except (FileNotFoundError, NotADirectoryError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
-    artists = identify_artists(artist_names, reset=args.reset)
+    # TODO: remove output code
+    for artist_name, albums in artists_with_albums.items():
+        if albums:
+            print(f"Found artist: {artist_name} ({len(albums)} album(s))")
+            for album in albums:
+                print(f"  - {album}")
+        else:
+            print(f"Found artist: {artist_name} (no albums)")
 
     # TODO: These should be grouped by artist and sorted by release date
     releases = fetch_missing_releases(
-        artists,
+        list(artists_with_albums),
         studio_only=args.studio_only,
         recent_only=args.recent_only,
     )
