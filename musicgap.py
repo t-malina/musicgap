@@ -297,7 +297,7 @@ def fetch_missing_releases(
 
         try:
             if studio_only:
-                artist_data = mb.get_artist_by_id(mbid, includes=["release-groups"])
+                artist_data = mb.get_artist_by_id(mbid, includes=["release-groups"], release_type=["album"])
                 release_groups = artist_data.get("artist", {}).get("release-group-list", [])
             else:
                 release_groups = []
