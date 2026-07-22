@@ -120,7 +120,6 @@ def _normalize_album_name(album_name: str) -> str:
     """Normalize album names for matching comparisons."""
     return re.sub(r"\s+", " ", album_name.strip()).casefold()
 
-
 def _release_date_key(date: str) -> tuple[int, int, int] | None:
     """Convert a MusicBrainz release date string to a sortable tuple."""
     if not isinstance(date, str) or not date:
@@ -134,7 +133,6 @@ def _release_date_key(date: str) -> tuple[int, int, int] | None:
     month = int(match.group(2) or "0")
     day = int(match.group(3) or "0")
     return (year, month, day)
-
 
 def _artist_name_matches(candidate: dict[str, object], artist_name: str) -> bool:
     """Return True when the MusicBrainz candidate looks like the requested artist."""
@@ -415,7 +413,6 @@ def fetch_missing_releases(
     missing.sort(key=_sort_key)
     return missing
 
-
 def print_results(releases: Sequence[dict[str, object]]) -> None:
     """Print the release results in a readable way."""
     if not releases:
@@ -439,7 +436,6 @@ def print_results(releases: Sequence[dict[str, object]]) -> None:
             if secondary_type:
                 type_label = f"{primary_type} / {secondary_type}"
             print(f"  - {title} - {type_label} ({date})")
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI entry point."""
@@ -470,7 +466,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print_results(releases)
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
