@@ -120,6 +120,22 @@ def _normalize_album_name(album_name: str) -> str:
     """Normalize album names for matching comparisons."""
     return re.sub(r"\s+", " ", album_name.strip()).casefold()
 
+
+def _release_date_key(date: str) -> tuple[int, int, int] | None:
+    """Convert a MusicBrainz release date string to a sortable tuple."""
+    if not isinstance(date, str) or not date:
+        return None
+
+    match = re.match(r"^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$", date)
+    if not match:
+        return None
+
+    year = int(match.group(1))
+    month = int(match.group(2) or "0")
+    day = int(match.group(3) or "0")
+    return (year, month, day)
+
+
 def _artist_name_matches(candidate: dict[str, object], artist_name: str) -> bool:
     """Return True when the MusicBrainz candidate looks like the requested artist."""
     normalized_artist_name = _normalize_album_name(artist_name)
@@ -322,6 +338,22 @@ def fetch_missing_releases(
             # Skip artists we cannot fetch
             continue
 
+        latest_local_release_date = None
+        if recent_only and normalized_local:
+            local_release_dates: list[tuple[int, int, int]] = []
+            for rg in release_groups:
+                title = rg.get("title", "").strip()
+                if not title:
+                    continue
+                if _normalize_album_name(title) not in normalized_local:
+                    continue
+                release_date_key = _release_date_key(str(rg.get("first-release-date", "")))
+                if release_date_key is not None:
+                    local_release_dates.append(release_date_key)
+
+            if local_release_dates:
+                latest_local_release_date = max(local_release_dates)
+
         if not isinstance(release_groups, list):
             continue
 
@@ -350,6 +382,11 @@ def fetch_missing_releases(
 
             # Get first release date (may be empty or incomplete)
             first_release_date = rg.get("first-release-date", "")
+            release_date_key = _release_date_key(str(first_release_date))
+            if recent_only and latest_local_release_date is not None:
+                if release_date_key is None or release_date_key <= latest_local_release_date:
+                    continue
+
             year = ""
             if isinstance(first_release_date, str) and len(first_release_date) >= 4:
                 year = first_release_date[:4]
@@ -370,10 +407,10 @@ def fetch_missing_releases(
 
     # Sort by date (oldest first). Missing dates go to the end.
     def _sort_key(item: dict[str, object]) -> tuple:
-        date = item.get("date") or ""
-        if isinstance(date, str) and len(date) >= 4:
-            return (date, item.get("artist", ""), item.get("title", ""))
-        return ("9999-99-99", item.get("artist", ""), item.get("title", ""))
+        date_key = _release_date_key(str(item.get("date", "")))
+        if date_key is not None:
+            return (date_key, item.get("artist", ""), item.get("title", ""))
+        return ((9999, 99, 99), item.get("artist", ""), item.get("title", ""))
 
     missing.sort(key=_sort_key)
     return missing
