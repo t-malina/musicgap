@@ -296,12 +296,32 @@ def fetch_missing_releases(
         normalized_local = {_normalize_album_name(a) for a in local_albums if a}
 
         try:
-            artist_data = mb.get_artist_by_id(mbid, includes=["release-groups"])
+            if studio_only:
+                artist_data = mb.get_artist_by_id(mbid, includes=["release-groups"])
+                release_groups = artist_data.get("artist", {}).get("release-group-list", [])
+            else:
+                release_groups = []
+                offset = 0
+                while True:
+                    response = mb.browse_release_groups(
+                        artist=mbid,
+                        limit=100,
+                        offset=offset,
+                    )
+                    page = response.get("release-group-list", [])
+                    if not isinstance(page, list) or not page:
+                        break
+
+                    release_groups.extend(page)
+                    count = response.get("release-group-count")
+                    if not isinstance(count, int) or offset + len(page) >= count:
+                        break
+
+                    offset += len(page)
         except (mb.NetworkError, mb.ResponseError, Exception):
             # Skip artists we cannot fetch
             continue
 
-        release_groups = artist_data.get("artist", {}).get("release-group-list", [])
         if not isinstance(release_groups, list):
             continue
 
@@ -316,7 +336,6 @@ def fetch_missing_releases(
             if normalized_title in normalized_local:
                 continue
 
-            # Optionally filter by primary type when studio_only is requested
             primary_type = rg.get("primary-type") or rg.get("type") or "Unknown"
             secondary_type = rg.get("secondary-type")
             if not secondary_type:
@@ -326,7 +345,7 @@ def fetch_missing_releases(
             elif secondary_type is None:
                 secondary_type = ""
 
-            if studio_only and primary_type.lower() != "album":
+            if studio_only and (primary_type.lower() != "album" or secondary_type):
                 continue
 
             # Get first release date (may be empty or incomplete)
