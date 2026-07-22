@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import sys
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
 import musicbrainzngs as mb
 
@@ -24,42 +26,6 @@ def init_musicbrainz() -> None:
     # mb.set_hostname("musicbrainz.org")
     
     print("✓ MusicBrainz API initialized successfully")
-
-# TODO: Remove this
-def test_musicbrainz_connection() -> None:
-    """Test the MusicBrainz API connection with Iron Maiden data."""
-    print("\n--- Testing MusicBrainz API Connection ---")
-    
-    try:
-        # Search for Iron Maiden artist
-        print("Searching for 'Iron Maiden' artist...")
-        result = mb.search_artists(artist="Iron Maiden", limit=1)
-        
-        if result["artist-list"]:
-            artist = result["artist-list"][0]
-            artist_id = artist["id"]
-            artist_name = artist["name"]
-            print(f"✓ Found: {artist_name}")
-            print(f"  Artist ID: {artist_id}")
-            
-            # Get detailed information about the artist
-            print(f"\nFetching detailed information for '{artist_name}'...")
-            artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
-
-            for release_group in artist_data["artist"]["release-group-list"]:
-                print("{title} ({type})".format(title=release_group["title"], type=release_group["type"]))
-
-            print("\n✓ API connection test completed successfully!")
-        else:
-            print("✗ No artist found")
-            
-    except mb.NetworkError as e:
-        print(f"✗ Network error: {e}")
-    except mb.ResponseError as e:
-        print(f"✗ Response error: {e}")
-    except Exception as e:
-        print(f"✗ Error: {e}")
-
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse the command line arguments."""
@@ -87,37 +53,223 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     return parser.parse_args(argv)
 
-def collect_artists(library_folder: Path) -> list[str]:
-    """Collect artist names from the library folder structure."""
+def collect_artists_with_albums(
+    library_folder: Path,
+    reset: bool = False,
+) -> dict[str, list[str]]:
+    """Collect artists together with their cleaned album names from the library."""
     if not library_folder.exists():
         raise FileNotFoundError(f"Library folder does not exist: {library_folder}")
     if not library_folder.is_dir():
         raise NotADirectoryError(f"Library folder is not a directory: {library_folder}")
 
-    return sorted(
+    if reset:
+        # TODO: Placeholder for future re-identification workflow.
+        pass
+
+    artists: dict[str, list[str]] = {}
+    for artist_name in sorted(
         child.name
         for child in library_folder.iterdir()
         if child.is_dir()
+    ):
+        cleaned_name = artist_name.strip()
+        if not cleaned_name:
+            continue
+
+        artist_folder = library_folder / cleaned_name
+        if not artist_folder.exists() or not artist_folder.is_dir():
+            continue
+
+        albums = sorted(
+            _clean_album_name(cleaned_name, child.name)
+            for child in artist_folder.iterdir()
+            if child.is_dir()
+        )
+        albums = [album for album in albums if album]
+        artists[cleaned_name] = albums
+
+    return dict(sorted(artists.items()))
+
+def _clean_album_name(artist_name: str, album_name: str) -> str:
+    """Normalize album folder names by removing noise like years or artist prefixes."""
+    cleaned_name = album_name.strip()
+    if not cleaned_name:
+        return ""
+
+    cleaned_name = re.sub(r"\s*\([^)]*\)", "", cleaned_name).strip()
+    cleaned_name = re.sub(r"\s*\[[^\]]*\]", "", cleaned_name).strip()
+    cleaned_name = re.sub(
+        r"^\s*(?:\((?:19|20)\d{2}\)|\[(?:19|20)\d{2}\]|(?:19|20)\d{2})\s*(?:[-–:]\s*)?",
+        "",
+        cleaned_name,
+    ).strip()
+    cleaned_name = re.sub(r"^(?:[-–:]\s*)+", "", cleaned_name).strip()
+
+    artist_pattern = re.escape(artist_name.strip())
+    cleaned_name = re.sub(
+        rf"^{artist_pattern}\s*(?:-|–|:)?\s*",
+        "",
+        cleaned_name,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    return cleaned_name
+
+def _normalize_album_name(album_name: str) -> str:
+    """Normalize album names for matching comparisons."""
+    return re.sub(r"\s+", " ", album_name.strip()).casefold()
+
+def _artist_name_matches(candidate: dict[str, object], artist_name: str) -> bool:
+    """Return True when the MusicBrainz candidate looks like the requested artist."""
+    normalized_artist_name = _normalize_album_name(artist_name)
+    candidate_names = [str(candidate.get("name", ""))]
+
+    aliases = candidate.get("alias-list", [])
+    if isinstance(aliases, list):
+        candidate_names.extend(
+            str(alias.get("alias", ""))
+            for alias in aliases
+            if isinstance(alias, dict) and alias.get("alias")
+        )
+
+    return any(
+        normalized_artist_name in _normalize_album_name(name)
+        or _normalize_album_name(name) in normalized_artist_name
+        or _normalize_album_name(name) == normalized_artist_name
+        for name in candidate_names
+        if name
     )
 
+def _should_ignore_album(album_name: str) -> bool:
+    """Return True for album titles that should not be used for matching."""
+    normalized_name = _normalize_album_name(album_name)
+    ignored_terms = ("greatest hits", "live", "gold", "love songs")
+    return any(term in normalized_name for term in ignored_terms)
 
-def identify_artists(artist_names: Iterable[str], reset: bool = False) -> list[str]:
-    """Identify artists from the library.
+def _artist_results_file(library_folder: Path) -> Path:
+    """Return the path to the library's .musicgap.json file."""
+    return library_folder / ".musicgap.json"
 
-    This is intentionally lightweight at the moment. A later version can use
-    MusicBrainz IDs and local caching to make this more robust.
-    """
-    if reset:
-        # Placeholder for future re-identification workflow.
-        pass
+def _load_identified_artists(library_folder: Path) -> dict[str, object]:
+    """Load existing identified artists data from the library's .musicgap.json file."""
+    file_path = _artist_results_file(library_folder)
+    if not file_path.exists():
+        return {"version": "0.1", "identified_artists": {}}
 
-    artists: set[str] = set()
-    for artist_name in artist_names:
-        cleaned_name = artist_name.strip()
-        if cleaned_name:
-            artists.add(cleaned_name)
+    try:
+        with file_path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        # TODO: Consider logging the error for debugging purposes.
+        return {"version": "0.1", "identified_artists": {}}
 
-    return sorted(artists)
+    if not isinstance(data, dict):
+        # TODO: Consider logging the error for debugging purposes.
+        return {"version": "0.1", "identified_artists": {}}
+
+    version = data.get("version", "0.1")
+    identified_artists = data.get("identified_artists", {})
+    if not isinstance(identified_artists, dict):
+        identified_artists = {}
+
+    return {"version": version, "identified_artists": identified_artists}
+
+def _save_identified_artists(library_folder: Path, identified_artists: dict[str, str]) -> None:
+    """Save identified artists data to the library's .musicgap.json file."""
+    file_path = _artist_results_file(library_folder)
+    payload = {
+        "version": "0.1",
+        "identified_artists": identified_artists,
+    }
+    with file_path.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2)
+
+def identify_artists(
+    artists_with_albums: dict[str, list[str]],
+    library_folder: Path,
+) -> dict[str, str]:
+    """Identify matching MusicBrainz artists and return their MBIDs."""
+
+    existing_data = _load_identified_artists(library_folder)
+    existing_artists = {
+        str(artist_name): str(artist_id)
+        for artist_name, artist_id in existing_data.get("identified_artists", {}).items()
+        if isinstance(artist_name, str) and isinstance(artist_id, str)
+    }
+
+    identified_artists: dict[str, str] = dict(existing_artists)
+
+    for artist_name, local_albums in artists_with_albums.items():
+        cleaned_artist_name = artist_name.strip()
+        if not cleaned_artist_name:
+            continue
+
+        # If we already have this artist from the stored data, reuse it
+        if artist_name in identified_artists:
+            # keep existing mapping, skip API lookup and matching
+            continue
+
+        try:
+            search_result = mb.search_artists(artist=cleaned_artist_name, limit=10)
+        except (mb.NetworkError, mb.ResponseError, Exception):
+            continue
+
+        artist_candidates = search_result.get("artist-list", [])
+        if not artist_candidates:
+            print(f"No candidates found for artist: {cleaned_artist_name}")
+            continue
+
+        matchable_albums = [
+            local_album for local_album in local_albums if local_album and not _should_ignore_album(local_album)
+        ]
+        if not matchable_albums:
+            continue
+
+        for candidate in artist_candidates:
+            if not _artist_name_matches(candidate, cleaned_artist_name):
+                continue
+
+            artist_id = candidate.get("id")
+            if not artist_id:
+                continue
+
+            try:
+                artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
+            except (mb.NetworkError, mb.ResponseError, Exception):
+                continue
+
+            release_groups = artist_data.get("artist", {}).get("release-group-list", [])
+            if not release_groups:
+                continue
+
+            release_group_titles = [
+                release_group.get("title", "")
+                for release_group in release_groups
+                if release_group.get("title")
+            ]
+
+            normalized_release_group_titles = {
+                _normalize_album_name(title) for title in release_group_titles
+            }
+
+            matches = sum(
+                1
+                for local_album in matchable_albums
+                if _normalize_album_name(local_album) in normalized_release_group_titles
+            )
+
+            if len(matchable_albums) < 3:
+                is_match = matches == len(matchable_albums)
+            else:
+                is_match = matches >= 3
+
+            if is_match:
+                identified_artists[artist_name] = artist_id
+                break
+
+    _save_identified_artists(library_folder, identified_artists)
+    return identified_artists
 
 
 def fetch_missing_releases(
@@ -160,23 +312,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Initialize MusicBrainz API
     init_musicbrainz()
     
-    # TODO: Remove this
-    # Test API connection with Iron Maiden data
-    test_musicbrainz_connection()
-    
     args = parse_args(argv)
 
     try:
-        artist_names = collect_artists(args.library_folder)
+        artists_with_albums = collect_artists_with_albums(
+            args.library_folder,
+            reset=args.reset,
+        )
     except (FileNotFoundError, NotADirectoryError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
-    artists = identify_artists(artist_names, reset=args.reset)
+    identified_artists = identify_artists(artists_with_albums, args.library_folder)
+    for artist_name, mbid in identified_artists.items():
+        print(f"Identified artist: {artist_name} -> {mbid}")
 
     # TODO: These should be grouped by artist and sorted by release date
     releases = fetch_missing_releases(
-        artists,
+        list(artists_with_albums),
         studio_only=args.studio_only,
         recent_only=args.recent_only,
     )
