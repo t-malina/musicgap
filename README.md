@@ -44,7 +44,5 @@ musicgap will also not show any missing tracks from existing releases in your li
 
 This tool is also not designed to add any missing music to a library, no matter from which source. 
 
-## TODO
-- implement display of missing albums
-    - general implementation with output ordered by date with shown years
-    - using of the proposed flags
+# TODO
+- implement reset functionality
