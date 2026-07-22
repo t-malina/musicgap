@@ -1,6 +1,9 @@
 # musicgap
 A python based script to check your music library for missing releases. 
 
+## Installation
+You'll need to have python3 and the [musicbrainzngs](https://python-musicbrainzngs.readthedocs.io/en/v0.7.1/installation/) package installed. Then just clone this repo and run it. 
+
 ## Usage
 
 `python3 musicgap.py <LIBRARY-FOLDER>`
