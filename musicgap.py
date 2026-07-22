@@ -26,42 +26,6 @@ def init_musicbrainz() -> None:
     
     print("✓ MusicBrainz API initialized successfully")
 
-# TODO: Remove this
-def test_musicbrainz_connection() -> None:
-    """Test the MusicBrainz API connection with Iron Maiden data."""
-    print("\n--- Testing MusicBrainz API Connection ---")
-    
-    try:
-        # Search for Iron Maiden artist
-        print("Searching for 'Iron Maiden' artist...")
-        result = mb.search_artists(artist="Iron Maiden", limit=1)
-        
-        if result["artist-list"]:
-            artist = result["artist-list"][0]
-            artist_id = artist["id"]
-            artist_name = artist["name"]
-            print(f"✓ Found: {artist_name}")
-            print(f"  Artist ID: {artist_id}")
-            
-            # Get detailed information about the artist
-            print(f"\nFetching detailed information for '{artist_name}'...")
-            artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
-
-            for release_group in artist_data["artist"]["release-group-list"]:
-                print("{title} ({type})".format(title=release_group["title"], type=release_group["type"]))
-
-            print("\n✓ API connection test completed successfully!")
-        else:
-            print("✗ No artist found")
-            
-    except mb.NetworkError as e:
-        print(f"✗ Network error: {e}")
-    except mb.ResponseError as e:
-        print(f"✗ Response error: {e}")
-    except Exception as e:
-        print(f"✗ Error: {e}")
-
-
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse the command line arguments."""
     parser = argparse.ArgumentParser(
@@ -126,7 +90,6 @@ def collect_artists_with_albums(
 
     return dict(sorted(artists.items()))
 
-
 def _clean_album_name(artist_name: str, album_name: str) -> str:
     """Normalize album folder names by removing noise like years or artist prefixes."""
     cleaned_name = album_name.strip()
@@ -151,6 +114,112 @@ def _clean_album_name(artist_name: str, album_name: str) -> str:
     ).strip()
 
     return cleaned_name
+
+def _normalize_album_name(album_name: str) -> str:
+    """Normalize album names for matching comparisons."""
+    return re.sub(r"\s+", " ", album_name.strip()).casefold()
+
+def _artist_name_matches(candidate: dict[str, object], artist_name: str) -> bool:
+    """Return True when the MusicBrainz candidate looks like the requested artist."""
+    normalized_artist_name = _normalize_album_name(artist_name)
+    candidate_names = [str(candidate.get("name", ""))]
+
+    aliases = candidate.get("alias-list", [])
+    if isinstance(aliases, list):
+        candidate_names.extend(
+            str(alias.get("alias", ""))
+            for alias in aliases
+            if isinstance(alias, dict) and alias.get("alias")
+        )
+
+    return any(
+        normalized_artist_name in _normalize_album_name(name)
+        or _normalize_album_name(name) in normalized_artist_name
+        or _normalize_album_name(name) == normalized_artist_name
+        for name in candidate_names
+        if name
+    )
+
+def _should_ignore_album(album_name: str) -> bool:
+    """Return True for album titles that should not be used for matching."""
+    normalized_name = _normalize_album_name(album_name)
+    ignored_terms = ("greatest hits", "live", "gold", "love songs")
+    return any(term in normalized_name for term in ignored_terms)
+
+def identify_artists(
+    artists_with_albums: dict[str, list[str]],
+) -> dict[str, str]:
+    """Identify matching MusicBrainz artists and return their MBIDs."""
+
+    identified_artists: dict[str, str] = {}
+
+    for artist_name, local_albums in artists_with_albums.items():
+        cleaned_artist_name = artist_name.strip()
+        if not cleaned_artist_name:
+            continue
+
+        try:
+            # TODO: The limit is now set to 10, let's see if this is sufficient
+            search_result = mb.search_artists(artist=cleaned_artist_name, limit=10)
+        except (mb.NetworkError, mb.ResponseError, Exception):
+            # TODO: Consider logging the error for debugging purposes
+            continue
+
+        artist_candidates = search_result.get("artist-list", [])
+        if not artist_candidates:
+            # TODO: Consider logging that no candidates were found for this artist
+            print(f"No candidates found for artist: {cleaned_artist_name}")
+            continue
+
+        matchable_albums = [
+            local_album for local_album in local_albums if local_album and not _should_ignore_album(local_album)
+        ]
+        if not matchable_albums:
+            continue
+
+        for candidate in artist_candidates:
+            if not _artist_name_matches(candidate, cleaned_artist_name):
+                continue
+
+            artist_id = candidate.get("id")
+            if not artist_id:
+                continue
+
+            try:
+                artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
+            except (mb.NetworkError, mb.ResponseError, Exception):
+                continue
+
+            release_groups = artist_data.get("artist", {}).get("release-group-list", [])
+            if not release_groups:
+                continue
+
+            release_group_titles = [
+                release_group.get("title", "")
+                for release_group in release_groups
+                if release_group.get("title")
+            ]
+
+            normalized_release_group_titles = {
+                _normalize_album_name(title) for title in release_group_titles
+            }
+
+            matches = sum(
+                1
+                for local_album in matchable_albums
+                if _normalize_album_name(local_album) in normalized_release_group_titles
+            )
+
+            if len(matchable_albums) < 3:
+                is_match = matches == len(matchable_albums)
+            else:
+                is_match = matches >= 3
+
+            if is_match:
+                identified_artists[artist_name] = artist_id
+                break
+
+    return identified_artists
 
 
 def fetch_missing_releases(
@@ -193,10 +262,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Initialize MusicBrainz API
     init_musicbrainz()
     
-    # TODO: Remove this
-    # Test API connection with Iron Maiden data
-    test_musicbrainz_connection()
-    
     args = parse_args(argv)
 
     try:
@@ -208,14 +273,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    # TODO: remove output code
-    for artist_name, albums in artists_with_albums.items():
-        if albums:
-            print(f"Found artist: {artist_name} ({len(albums)} album(s))")
-            for album in albums:
-                print(f"  - {album}")
-        else:
-            print(f"Found artist: {artist_name} (no albums)")
+    identified_artists = identify_artists(artists_with_albums)
+    for artist_name, mbid in identified_artists.items():
+        print(f"Identified artist: {artist_name} -> {mbid}")
 
     # TODO: These should be grouped by artist and sorted by release date
     releases = fetch_missing_releases(
