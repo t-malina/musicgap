@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -63,7 +64,7 @@ def collect_artists_with_albums(
         raise NotADirectoryError(f"Library folder is not a directory: {library_folder}")
 
     if reset:
-        # Placeholder for future re-identification workflow.
+        # TODO: Placeholder for future re-identification workflow.
         pass
 
     artists: dict[str, list[str]] = {}
@@ -146,28 +147,76 @@ def _should_ignore_album(album_name: str) -> bool:
     ignored_terms = ("greatest hits", "live", "gold", "love songs")
     return any(term in normalized_name for term in ignored_terms)
 
+def _artist_results_file(library_folder: Path) -> Path:
+    """Return the path to the library's .musicgap.json file."""
+    return library_folder / ".musicgap.json"
+
+def _load_identified_artists(library_folder: Path) -> dict[str, object]:
+    """Load existing identified artists data from the library's .musicgap.json file."""
+    file_path = _artist_results_file(library_folder)
+    if not file_path.exists():
+        return {"version": "0.1", "identified_artists": {}}
+
+    try:
+        with file_path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        # TODO: Consider logging the error for debugging purposes.
+        return {"version": "0.1", "identified_artists": {}}
+
+    if not isinstance(data, dict):
+        # TODO: Consider logging the error for debugging purposes.
+        return {"version": "0.1", "identified_artists": {}}
+
+    version = data.get("version", "0.1")
+    identified_artists = data.get("identified_artists", {})
+    if not isinstance(identified_artists, dict):
+        identified_artists = {}
+
+    return {"version": version, "identified_artists": identified_artists}
+
+def _save_identified_artists(library_folder: Path, identified_artists: dict[str, str]) -> None:
+    """Save identified artists data to the library's .musicgap.json file."""
+    file_path = _artist_results_file(library_folder)
+    payload = {
+        "version": "0.1",
+        "identified_artists": identified_artists,
+    }
+    with file_path.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2)
+
 def identify_artists(
     artists_with_albums: dict[str, list[str]],
+    library_folder: Path,
 ) -> dict[str, str]:
     """Identify matching MusicBrainz artists and return their MBIDs."""
 
-    identified_artists: dict[str, str] = {}
+    existing_data = _load_identified_artists(library_folder)
+    existing_artists = {
+        str(artist_name): str(artist_id)
+        for artist_name, artist_id in existing_data.get("identified_artists", {}).items()
+        if isinstance(artist_name, str) and isinstance(artist_id, str)
+    }
+
+    identified_artists: dict[str, str] = dict(existing_artists)
 
     for artist_name, local_albums in artists_with_albums.items():
         cleaned_artist_name = artist_name.strip()
         if not cleaned_artist_name:
             continue
 
+        # If we already have this artist from the stored data, reuse it
+        if artist_name in identified_artists:
+            # keep existing mapping, skip API lookup and matching
+            continue
+
         try:
-            # TODO: The limit is now set to 10, let's see if this is sufficient
             search_result = mb.search_artists(artist=cleaned_artist_name, limit=10)
         except (mb.NetworkError, mb.ResponseError, Exception):
-            # TODO: Consider logging the error for debugging purposes
             continue
 
         artist_candidates = search_result.get("artist-list", [])
         if not artist_candidates:
-            # TODO: Consider logging that no candidates were found for this artist
             print(f"No candidates found for artist: {cleaned_artist_name}")
             continue
 
@@ -219,6 +268,7 @@ def identify_artists(
                 identified_artists[artist_name] = artist_id
                 break
 
+    _save_identified_artists(library_folder, identified_artists)
     return identified_artists
 
 
@@ -273,7 +323,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    identified_artists = identify_artists(artists_with_albums)
+    identified_artists = identify_artists(artists_with_albums, args.library_folder)
     for artist_name, mbid in identified_artists.items():
         print(f"Identified artist: {artist_name} -> {mbid}")
 
