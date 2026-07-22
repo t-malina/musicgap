@@ -64,8 +64,9 @@ def collect_artists_with_albums(
         raise NotADirectoryError(f"Library folder is not a directory: {library_folder}")
 
     if reset:
-        # TODO: Placeholder for future re-identification workflow.
-        pass
+        results_file = _artist_results_file(library_folder)
+        if results_file.exists():
+            results_file.unlink()
 
     artists: dict[str, list[str]] = {}
     for artist_name in sorted(

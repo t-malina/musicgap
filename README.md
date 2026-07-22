@@ -43,6 +43,3 @@ If you'd rather like to use a tool that does that, I recommend taking a look at 
 musicgap will also not show any missing tracks from existing releases in your library. However, if this feature is heavily requested, I might think about including it. 
 
 This tool is also not designed to add any missing music to a library, no matter from which source. 
-
-# TODO
-- implement reset functionality
