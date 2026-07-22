@@ -271,25 +271,93 @@ def identify_artists(
     _save_identified_artists(library_folder, identified_artists)
     return identified_artists
 
-
 def fetch_missing_releases(
-    artists: Sequence[str],
+    artists_with_albums: dict[str, list[str]],
+    identified_artists: dict[str, str],
     *,
     studio_only: bool = False,
     recent_only: bool = False,
 ) -> list[dict[str, object]]:
     """Fetch likely missing releases for the identified artists.
 
-    This placeholder keeps the main flow clear while leaving the API and data
-    access logic to be implemented later.
+    - `artists_with_albums` is a mapping of local artist -> list of cleaned album names.
+    - `identified_artists` maps local artist -> musicbrainz id (MBID).
+
+    Returns a list of release dicts sorted by release date (oldest first). Each
+    release dict contains `artist`, `title`, `date` and `type`.
     """
-    if not artists:
+    if not artists_with_albums or not identified_artists:
         return []
 
-    # TODO: Implement actual MusicBrainz requests and artist matching.
-    # This function should return a list of release dictionaries such as:
-    # [{"artist": "Artist", "title": "Album", "date": "2024-01-01", "type": "Album"}]
-    return []
+    missing: list[dict[str, object]] = []
+
+    for artist_name, mbid in identified_artists.items():
+        local_albums = artists_with_albums.get(artist_name, [])
+        normalized_local = {_normalize_album_name(a) for a in local_albums if a}
+
+        try:
+            artist_data = mb.get_artist_by_id(mbid, includes=["release-groups"])
+        except (mb.NetworkError, mb.ResponseError, Exception):
+            # Skip artists we cannot fetch
+            continue
+
+        release_groups = artist_data.get("artist", {}).get("release-group-list", [])
+        if not isinstance(release_groups, list):
+            continue
+
+        for rg in release_groups:
+            title = rg.get("title", "").strip()
+            if not title:
+                continue
+
+            normalized_title = _normalize_album_name(title)
+
+            # If the release is present locally, skip it
+            if normalized_title in normalized_local:
+                continue
+
+            # Optionally filter by primary type when studio_only is requested
+            primary_type = rg.get("primary-type") or rg.get("type") or "Unknown"
+            secondary_type = rg.get("secondary-type")
+            if not secondary_type:
+                secondary_type = rg.get("secondary-type-list")
+            if isinstance(secondary_type, list):
+                secondary_type = ", ".join(str(item) for item in secondary_type if item)
+            elif secondary_type is None:
+                secondary_type = ""
+
+            if studio_only and primary_type.lower() != "album":
+                continue
+
+            # Get first release date (may be empty or incomplete)
+            first_release_date = rg.get("first-release-date", "")
+            year = ""
+            if isinstance(first_release_date, str) and len(first_release_date) >= 4:
+                year = first_release_date[:4]
+
+            display_title = title
+            if year:
+                display_title = f"{year} - {title}"
+
+            missing.append(
+                {
+                    "artist": artist_name,
+                    "title": display_title,
+                    "date": first_release_date,
+                    "type": primary_type,
+                    "secondary_type": secondary_type,
+                }
+            )
+
+    # Sort by date (oldest first). Missing dates go to the end.
+    def _sort_key(item: dict[str, object]) -> tuple:
+        date = item.get("date") or ""
+        if isinstance(date, str) and len(date) >= 4:
+            return (date, item.get("artist", ""), item.get("title", ""))
+        return ("9999-99-99", item.get("artist", ""), item.get("title", ""))
+
+    missing.sort(key=_sort_key)
+    return missing
 
 
 def print_results(releases: Sequence[dict[str, object]]) -> None:
@@ -299,12 +367,22 @@ def print_results(releases: Sequence[dict[str, object]]) -> None:
         return
 
     print(f"Found {len(releases)} potential missing release(s):")
+    releases_by_artist: dict[str, list[dict[str, object]]] = {}
     for release in releases:
-        title = release.get("title", "Unknown title")
         artist = release.get("artist", "Unknown artist")
-        release_date = release.get("date", "Unknown date")
-        release_type = release.get("type", "Unknown type")
-        print(f"- {artist}: {title} ({release_type}, {release_date})")
+        releases_by_artist.setdefault(artist, []).append(release)
+
+    for artist, artist_releases in releases_by_artist.items():
+        print(f"\n{artist}")
+        for release in artist_releases:
+            title = release.get("title", "Unknown title")
+            primary_type = release.get("type", "Unknown type")
+            secondary_type = release.get("secondary_type", "")
+            date = release.get("date", "Unknown date")
+            type_label = primary_type
+            if secondary_type:
+                type_label = f"{primary_type} / {secondary_type}"
+            print(f"  - {title} - {type_label} ({date})")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -329,7 +407,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # TODO: These should be grouped by artist and sorted by release date
     releases = fetch_missing_releases(
-        list(artists_with_albums),
+        artists_with_albums,
+        identified_artists,
         studio_only=args.studio_only,
         recent_only=args.recent_only,
     )
