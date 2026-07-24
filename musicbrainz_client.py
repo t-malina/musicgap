@@ -260,6 +260,7 @@ def fetch_missing_releases(
         except (mb.NetworkError, mb.ResponseError, Exception):
             continue
 
+        # TODO: There seems to be a bug here when using -s and -r and only having a single as release --> all albums are shown, not just those more recent than the single
         latest_local_release_date = None
         if recent_only and normalized_local:
             local_release_dates: list[tuple[int, int, int]] = []
