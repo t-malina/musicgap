@@ -25,6 +25,17 @@ class TestLibraryFunctions(unittest.TestCase):
         cleaned = _clean_album_name("AC/DC", album_name)
         self.assertEqual(cleaned, "Back in Black")
 
+    def test_clean_album_name_removes_bracketed_year_prefixes(self):
+        cases = [
+            ("Blackbraid", "[2022] - Blackbraid I", "Blackbraid I"),
+            ("Blackbraid", "[2023] - Blackbraid II", "Blackbraid II"),
+            ("Blackbraid", "[2025] - Blackbraid III", "Blackbraid III"),
+        ]
+
+        for artist_name, album_name, expected in cases:
+            with self.subTest(album_name=album_name):
+                self.assertEqual(_clean_album_name(artist_name, album_name), expected)
+
     def test_normalize_album_name(self):
         result = normalize_album_name("  The   Wall  ")
         self.assertEqual(result, "the wall")

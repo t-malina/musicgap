@@ -76,7 +76,7 @@ def _clean_album_name(artist_name: str, album_name: str) -> str:
 
     artist_pattern = re.escape(artist_name.strip())
     cleaned_name = re.sub(
-        rf"^{artist_pattern}\s*(?:-|–|:)?\s*",
+        rf"^{artist_pattern}\s*(?:-|–|:)\s+",
         "",
         cleaned_name,
         flags=re.IGNORECASE,
