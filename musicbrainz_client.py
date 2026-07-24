@@ -188,6 +188,7 @@ def identify_artists(
                 if normalize_album_name(local_album) in normalized_release_group_titles
             )
 
+            # TODO: Consider matching even with 1 matching title
             if len(matchable_albums) < 3:
                 is_match = matches == len(matchable_albums)
             else:
