@@ -125,35 +125,51 @@ def identify_artists(
 
         try:
             search_result = mb.search_artists(artist=cleaned_artist_name, limit=10)
-        except (mb.NetworkError, mb.ResponseError, Exception):
+        except (mb.NetworkError, mb.ResponseError, Exception) as e:
+            print(f"Error searching MusicBrainz for '{cleaned_artist_name}': {type(e).__name__}: {e}")
             continue
 
         artist_candidates = search_result.get("artist-list", [])
         if not artist_candidates:
-            print(f"No candidates found for artist: {cleaned_artist_name}")
+            print(f"No candidates found for artist: '{cleaned_artist_name}'")
             continue
 
         matchable_albums = [
             local_album for local_album in local_albums if local_album and not _should_ignore_album(local_album)
         ]
         if not matchable_albums:
+            print(f"No matchable local albums for artist '{cleaned_artist_name}' (all local titles empty or ignored)")
             continue
 
+        # Collect per-candidate diagnostics to provide an explanatory log if identification fails
+        candidate_diagnostics: list[dict[str, object]] = []
+
         for candidate in artist_candidates:
+            candidate_name = str(candidate.get("name", ""))
+            cand_reasons: list[str] = []
+
             if not _artist_name_matches(candidate, cleaned_artist_name):
+                cand_reasons.append("name does not match search term")
+                candidate_diagnostics.append({"name": candidate_name, "id": candidate.get("id"), "reasons": cand_reasons})
                 continue
 
             artist_id = candidate.get("id")
             if not artist_id:
+                cand_reasons.append("no MBID in candidate")
+                candidate_diagnostics.append({"name": candidate_name, "id": None, "reasons": cand_reasons})
                 continue
 
             try:
                 artist_data = mb.get_artist_by_id(artist_id, includes=["release-groups"])
-            except (mb.NetworkError, mb.ResponseError, Exception):
+            except (mb.NetworkError, mb.ResponseError, Exception) as e:
+                cand_reasons.append(f"error fetching artist details (MBID={artist_id}): {type(e).__name__}: {e}")
+                candidate_diagnostics.append({"name": candidate_name, "id": artist_id, "reasons": cand_reasons})
                 continue
 
             release_groups = artist_data.get("artist", {}).get("release-group-list", [])
             if not release_groups:
+                cand_reasons.append("no release groups for this candidate")
+                candidate_diagnostics.append({"name": candidate_name, "id": artist_id, "reasons": cand_reasons})
                 continue
 
             release_group_titles = [
@@ -172,14 +188,30 @@ def identify_artists(
                 if normalize_album_name(local_album) in normalized_release_group_titles
             )
 
+            # TODO: Consider matching even with 1 matching title
             if len(matchable_albums) < 3:
                 is_match = matches == len(matchable_albums)
             else:
                 is_match = matches >= 3
 
-            if is_match:
-                identified_artists[artist_name] = artist_id
-                break
+            if not is_match:
+                cand_reasons.append(f"insufficient matches: {matches} of {len(matchable_albums)}")
+                candidate_diagnostics.append({"name": candidate_name, "id": artist_id, "reasons": cand_reasons, "matches": matches})
+                continue
+
+            # Successful identification
+            identified_artists[artist_name] = artist_id
+            break
+
+        # If no candidate matched, print diagnostics explaining why
+        if artist_name not in identified_artists:
+            print(f"Artist '{cleaned_artist_name}' could not be identified. Reasons:")
+            for diag in candidate_diagnostics:
+                cid = diag.get("id") or "N/A"
+                name = diag.get("name") or "(no name)"
+                reasons = diag.get("reasons", [])
+                joined = "; ".join(str(r) for r in reasons) if reasons else "no details"
+                print(f" - Candidate: {name} (MBID: {cid}) -> {joined}")
 
     _save_identified_artists(library_folder, identified_artists)
     return identified_artists
@@ -228,6 +260,7 @@ def fetch_missing_releases(
         except (mb.NetworkError, mb.ResponseError, Exception):
             continue
 
+        # TODO: There seems to be a bug here when using -s and -r and only having a single as release --> all albums are shown, not just those more recent than the single
         latest_local_release_date = None
         if recent_only and normalized_local:
             local_release_dates: list[tuple[int, int, int]] = []
