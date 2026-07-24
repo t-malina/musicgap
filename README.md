@@ -33,7 +33,7 @@ All commands can be used simultaneously. `python3 musicgap.py <LIBRARY-FOLDER> -
 
 ### Troubleshooting and Bug Reporting
 
-You might run into some issues where musicgap is not able to identify your artists and show missing releases. It always produces output where you can track, what the issue is. Especially if you own niche music, please check your artists online on the [musicbrainz portal](https://musicbrainz.org/). Explicitely check how the albums or other releases are named on the site. As this is currently the only source of data, you might have to rename your local album folders. 
+You might run into some issues where musicgap is not able to identify your artists and show missing releases. It always produces output where you can track, what the issue is. Especially if you own niche music, please check your artists online on the [musicbrainz portal](https://musicbrainz.org/). Explicitely check how the albums or other releases are named on the site. As this is currently the only source of data, you might have to rename your local album folders. As musicbrainz is an open encyclopedia for music, it might not be up to date with recent albums of your artists. Feel free to contribute to that. 
 
 If you still think that musicgap has a bug, feel free to report an issue. 
 
