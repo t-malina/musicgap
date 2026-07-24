@@ -30,6 +30,9 @@ class TestLibraryFunctions(unittest.TestCase):
             ("Blackbraid", "[2022] - Blackbraid I", "Blackbraid I"),
             ("Blackbraid", "[2023] - Blackbraid II", "Blackbraid II"),
             ("Blackbraid", "[2025] - Blackbraid III", "Blackbraid III"),
+            ("Helloween", "[2025] - Giants & Monsters", "Giants & Monsters"),
+            ("Perchta", "[2020] Ufång", "Ufång"),
+            ("Perchta", "[2024] D’Muata", "D’Muata"),
         ]
 
         for artist_name, album_name, expected in cases:
