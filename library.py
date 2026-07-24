@@ -62,6 +62,12 @@ def _clean_album_name(artist_name: str, album_name: str) -> str:
     cleaned_name = re.sub(r"\s*\([^)]*\)", "", cleaned_name).strip()
     cleaned_name = re.sub(r"\s*\[[^\]]*\]", "", cleaned_name).strip()
     cleaned_name = re.sub(
+        r"\s*(?:[-–:]\s*)?(?:\(|\[)?(?:special|deluxe|anniversary|expanded|remastered|reissue|limited|collector['’]?s|bonus|tour)\s*(?:edition|version|remaster|reissue)?(?:\)|\])?\s*$",
+        "",
+        cleaned_name,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned_name = re.sub(
         r"^\s*(?:\((?:19|20)\d{2}\)|\[(?:19|20)\d{2}\]|(?:19|20)\d{2})\s*(?:[-–:]\s*)?",
         "",
         cleaned_name,
